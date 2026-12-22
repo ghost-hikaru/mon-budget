@@ -48,11 +48,12 @@ function markFixed(list) {
 }
 function fixedSection() {
   const found = B.fixedCandidates(data), series = B.seriesList(data);
-  const line = (o, note, ...buttons) => h('div', { class: 'oprow' }, h('span', { class: 'label' }, o.label, h('span', { class: 'sub' }, `${catName(o.category)} · ${note}`)), h('strong', { class: 'num' }, B.euro(o.type === 'entree' ? o.amount : -o.amount, { sign: true })), h('span', { class: 'rowbtns' }, buttons));
+  const line = (o, note, ...buttons) => state.renaming === o.id ? renameForm(o) : h('div', { class: 'oprow' }, h('span', { class: 'label' },
+    h('button', { class: 'rename', 'aria-label': `Renommer ${o.label}`, title: 'Renommer', onclick: () => { state.renaming = o.id; render(); $('rename').select(); } }, o.label, h('span', { class: 'pen', 'aria-hidden': 'true' }, '✎')), h('span', { class: 'sub' }, `${catName(o.category)} · ${note}`)), h('strong', { class: 'num' }, B.euro(o.type === 'entree' ? o.amount : -o.amount, { sign: true })), h('span', { class: 'rowbtns' }, buttons));
   const total = series.filter(o => o.type === 'depense' && !B.roleOf(data, o.category)).reduce((t, o) => t + o.amount, 0);
   return h('section', { id: 'fixes' },
     h('h2', {}, 'Opérations fixes'),
-    h('p', { class: 'hint' }, 'Loyer, abonnements, salaire… Chaque mois, l’application vous propose de les ajouter en une fois.'),
+    h('p', { class: 'hint' }, 'Loyer, abonnements, salaire… Chaque mois, l’application vous propose de les ajouter en une fois. Touchez un nom pour le modifier.'),
     found.length > 0 && h('div', { class: 'block' },
       h('div', { class: 'head' }, h('h3', {}, 'Repérées dans votre historique'), found.length > 1 && h('button', { class: 'primary', onclick: () => markFixed(found) }, `Tout marquer (${found.length})`)),
       found.map(c => line(c.op, `présent ${c.months} mois`,
@@ -63,6 +64,21 @@ function fixedSection() {
       series.map(o => line(o, `le ${o.day || Number(o.date.slice(8))} du mois`,
         h('button', { 'aria-label': `Arrêter ${o.label}`, onclick: () => undoable(`« ${o.label} » n’est plus fixe.`, () => { B.stopSerie(data, o.serie); data.notFixed.push(B.fixedKey(o)); }) }, 'Arrêter')))),
     !found.length && !series.length && h('p', { class: 'empty' }, 'Rien pour l’instant. Cochez « Revient chaque mois » en ajoutant une opération.'));
+}
+
+function renameForm(o) {
+  const close = () => { state.renaming = null; render(); };
+  const input = h('input', { id: 'rename', value: o.label, maxlength: 120, autocomplete: 'off', 'aria-label': `Nouveau nom de ${o.label}`, onkeydown: e => { if (e.key === 'Escape') close(); } });
+  return h('form', { class: 'oprow', onsubmit: e => {
+    e.preventDefault();
+    const name = input.value.trim(), same = x => x.type === o.type && B.norm(x.label) === B.norm(name) && B.fixedKey(x) !== B.fixedKey(o) && x.serie !== (o.serie || null);
+    if (!name) { toast('Le nom ne peut pas être vide.'); return input.focus(); }
+    if (name === o.label) return close();
+    // Deux fixes du même nom seraient confondues au moment de les ajouter.
+    if ([...B.seriesList(data), ...B.fixedCandidates(data).map(c => c.op)].some(same)) { toast('Une autre opération fixe porte déjà ce nom.'); return input.focus(); }
+    state.renaming = null;
+    undoable(`Renommée « ${name} », dans tous les mois.`, () => B.renameFixed(data, o, name));
+  } }, input, h('button', { type: 'button', onclick: close }, 'Annuler'), h('button', { class: 'primary' }, 'OK'));
 }
 
 /* ---------- Budgets proposés ---------- */

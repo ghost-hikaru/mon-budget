@@ -232,6 +232,13 @@
   }
   // Opérations qui ressemblent à des fixes : une fois par mois, 3 mois de suite, montant stable.
   const fixedKey = o => [o.type, o.category, norm(o.label)].join('|');
+  // Renomme une opération fixe et tout son historique, pour que les anciens mois ne soient pas proposés à nouveau.
+  function renameFixed(data, op, label) {
+    const key = fixedKey(op), serie = op.serie;
+    let n = 0;
+    for (const o of data.operations) if (fixedKey(o) === key || (serie && o.serie === serie)) { o.label = label; n++; }
+    return n;
+  }
   function fixedCandidates(data) {
     const latest = data.operations.reduce((m, o) => (monthOf(o.date) > m ? monthOf(o.date) : m), '');
     if (!latest) return [];
@@ -320,6 +327,6 @@
   }
 
   const api = { FALLBACK, emptyData, isValidData, migrate, readBackup, describe, roleOf, parseAmount, euro, amountInput, monthOf, isoDate, shiftMonth, monthName, dateInMonth,
-    budgetFor, setBudget, monthSummary, yearSummary, recentAverage, missingRecurring, copyToMonth, complete, cleanLinks, refundMap, netAmount, norm, stopSerie, seriesList, fixedKey, fixedCandidates, suggestBudgets, dailyLeft, backupDue, removeProject, removeCategory, toCSV, niceScale };
+    budgetFor, setBudget, monthSummary, yearSummary, recentAverage, missingRecurring, copyToMonth, complete, cleanLinks, refundMap, netAmount, norm, stopSerie, seriesList, fixedKey, renameFixed, fixedCandidates, suggestBudgets, dailyLeft, backupDue, removeProject, removeCategory, toCSV, niceScale };
   if (typeof module !== 'undefined') module.exports = api; else root.Budget = api;
 })(this);

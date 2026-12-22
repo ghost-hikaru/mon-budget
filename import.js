@@ -142,6 +142,10 @@
   function applyImport(data, months, target, newId) {
     const replaced = new Set(months.map(m => m.month));
     const old = data.operations.filter(o => o.origin === 'import' && replaced.has(B.monthOf(o.date)));
+    // Une ligne renommée dans l'application garde son nouveau nom.
+    const names = new Map();
+    for (const o of [...data.operations].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))) if (o.importKey) names.set(o.importKey, o.label);
+    const labelOf = l => { const n = names.get(lineKey(l)); return n && norm(n) !== norm(l.label) ? n : l.label; };
     data.operations = data.operations.filter(o => !old.includes(o));
     // Même ligne qu'avant : on garde son identité, donc ses liens (remboursement, projet, série).
     const take = (month, key, amount) => {
@@ -164,7 +168,7 @@
         }
         category = c.id;
       }
-      data.operations.push({ id: newId(), type: l.type, amount: l.amount, label: l.label, category, date: m.month + '-01', origin: 'import', importKey: lineKey(l), ...take(m.month, lineKey(l), l.amount) });
+      data.operations.push({ id: newId(), type: l.type, amount: l.amount, label: labelOf(l), category, date: m.month + '-01', origin: 'import', importKey: lineKey(l), ...take(m.month, lineKey(l), l.amount) });
       count++;
     }
     if (data.projects) B.cleanLinks(data);

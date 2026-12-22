@@ -126,7 +126,8 @@ function submitEntry(event) {
   const op = { id: old?.id || newId(), type: d.type, amount, label: d.label.trim() || catName(d.category), category: d.category, date: d.date };
   if (old?.origin) { op.origin = old.origin; op.importKey = old.importKey; }
   if (d.repeat) { op.serie = old?.serie || newId(); op.day = old?.serie && old.date === d.date && old.day ? old.day : Number(d.date.slice(8)); }
-  else if (old?.serie) B.stopSerie(data, old.serie);   // décoché : ne plus le proposer
+  if (d.repeat && old?.serie && B.norm(old.label) !== B.norm(op.label)) data.notFixed.push(B.fixedKey(old));   // l'ancien nom ne doit pas être proposé à nouveau
+  if (!d.repeat && old?.serie) B.stopSerie(data, old.serie);   // décoché : ne plus le proposer
   if (d.project && op.type === 'depense') op.project = d.project;
   if (d.refunds && op.type === 'entree') op.refunds = d.refunds;
   if (old) data.operations[data.operations.indexOf(old)] = op; else data.operations.push(op);
@@ -543,7 +544,7 @@ function changePeriod(month) {
   else if (state.draft) state.draft.date = freshDraft().date;
 }
 function goTo(month) { changePeriod(month); setView('mois'); }
-function setView(view) { if (view !== 'import') state.import = null; state.restore = null; state.backupError = ''; state.view = view; scrollTo({ top: 0 }); render(); }
+function setView(view) { if (view !== 'import') state.import = null; state.restore = null; state.backupError = ''; state.renaming = null; state.view = view; scrollTo({ top: 0 }); render(); }
 
 function render() {
   hideTip();
