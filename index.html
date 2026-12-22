@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file:; manifest-src 'self'; worker-src 'self'; connect-src 'self'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#191919" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mon Budget">
+<title>Mon Budget</title>
+<link rel="stylesheet" href="style.css">
+<!-- Présents seulement dans la version iPhone (voir iphone/) -->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icone-180.png">
+</head>
+<body>
+<header>
+  <nav aria-label="Vues">
+    <button data-view="mois">Mois</button>
+    <button data-view="budgets">Budgets</button>
+    <button data-view="annee">Année</button>
+    <button data-view="sauvegarde">Sauvegarde</button>
+  </nav>
+  <button id="import" class="quiet">Importer un fichier Excel</button>
+  <input id="json" type="file" accept=".json" hidden>
+  <input id="file" type="file" accept=".xlsx" multiple hidden>
+  <div class="period">
+    <button id="prev" aria-label="Période précédente">‹</button>
+    <h1 id="period" aria-live="polite"></h1>
+    <button id="next" aria-label="Période suivante">›</button>
+    <button id="today" class="quiet">Aujourd’hui</button>
+  </div>
+</header>
+<p id="error" role="alert" hidden></p>
+<main id="main"></main>
+<div id="toast" role="status" hidden></div>
+<div id="tip" hidden></div>
+<script src="logic.js"></script>
+<script src="import.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
