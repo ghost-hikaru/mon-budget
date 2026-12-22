@@ -85,7 +85,8 @@
   }
 
   function euro(cents, opts = {}) {
-    const whole = opts.auto && cents % 100 === 0;
+    const whole = opts.round || (opts.auto && cents % 100 === 0);
+    if (opts.round) cents = Math.round(cents / 100) * 100 || 0;
     return (cents / 100).toLocaleString('fr-FR', {
       style: 'currency', currency: 'EUR',
       minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: whole ? 0 : 2,

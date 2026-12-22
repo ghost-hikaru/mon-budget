@@ -112,7 +112,7 @@ function entryForm() {
         state.editing && h('button', { type: 'button', onclick: stopEditing }, 'Annuler'),
         h('button', { class: 'primary' }, state.editing ? 'Enregistrer' : 'Ajouter'))));
 }
-function stopEditing() { state.editing = null; state.draft = null; state.formError = ''; render(); }
+function stopEditing() { if (state.view === 'saisie') state.view = 'mois'; state.editing = null; state.draft = null; state.formError = ''; render(); }
 
 function submitEntry(event) {
   event.preventDefault();
@@ -127,14 +127,22 @@ function submitEntry(event) {
   const month = B.monthOf(op.date);
   state.editing = null;
   state.draft = { ...freshDraft(), type: d.type, category: d.category, date: old ? freshDraft().date : d.date };
+  if (state.view === 'saisie') { state.view = 'mois'; state.draft = null; }
   commit();
-  $('amount').focus();
+  $('amount')?.focus();
   if (month !== state.month) toast(`Enregistré en ${B.monthName(month)}.`, 'Voir', () => goTo(month));
   else toast(old ? 'Opération modifiée.' : 'Opération ajoutée.');
 }
 
 function figure(label, value, note, cls = '', noteCls = '') {
   return h('div', { class: cls }, h('dt', {}, label), h('dd', { class: 'value' }, value), h('dd', { class: 'note ' + noteCls }, note || ''));
+}
+
+function ignoreRecurring(ops) {
+  undoable('Opérations ignorées pour ce mois.', () => { (data.ignored[state.month] ||= []).push(...ops.map(o => o.serie)); });
+}
+function addRecurring(ops) {
+  undoable(ops.length > 1 ? `${ops.length} opérations ajoutées.` : 'Opération ajoutée.', () => { data.operations.push(...ops.map(o => B.copyToMonth(o, state.month, newId()))); });
 }
 
 function monthView() {
@@ -153,8 +161,8 @@ function monthView() {
         : figure('Reste du budget', '–', 'Aucun budget défini')),
     total > 0 && h('div', { class: 'notice' },
       h('p', {}, `${total} opération${total > 1 ? 's' : ''} de ${B.monthName(prevMonth, { month: 'long' })} revien${total > 1 ? 'nent' : 't'} chaque mois : ${missing.map(o => o.label).slice(0, 4).join(', ')}${total > 4 ? '…' : ''}`),
-      h('button', { onclick: () => undoable('Opérations ignorées pour ce mois.', () => { (data.ignored[state.month] ||= []).push(...missing.map(o => o.serie)); }) }, 'Ignorer'),
-      h('button', { class: 'primary', onclick: () => undoable(total > 1 ? `${total} opérations ajoutées.` : 'Opération ajoutée.', () => { data.operations.push(...missing.map(o => B.copyToMonth(o, state.month, newId()))); }) }, 'Ajouter à ce mois')),
+      h('button', { onclick: () => ignoreRecurring(missing) }, 'Ignorer'),
+      h('button', { class: 'primary', onclick: () => addRecurring(missing) }, 'Ajouter à ce mois')),
     entryForm(),
     h('div', { class: 'columns' }, operationsSection(), categoriesSection(s)),
   ];
@@ -168,11 +176,25 @@ function operationsSection() {
       h('input', { type: 'search', placeholder: 'Rechercher', 'aria-label': 'Rechercher une opération', value: state.search, oninput: e => { state.search = e.target.value; fill(); } })),
     (fill(), body));
 }
-function operationsTable() {
+function startEdit(o) {
+  state.editing = o.id; state.formError = '';
+  state.draft = { type: o.type, amount: B.amountInput(o.amount), label: o.label, category: o.category, date: o.date, repeat: !!o.serie };
+  if (phone.matches) { setView('saisie'); return; }   // sans ouvrir le clavier d'office
+  render(); scrollTo({ top: 0 }); $('amount').focus();
+}
+function removeOperation(o) {
+  if (state.editing === o.id) { state.editing = null; state.draft = null; }
+  undoable('Opération supprimée.', () => { data.operations = data.operations.filter(x => x.id !== o.id); });
+}
+function findOperations() {
   const norm = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const all = data.operations.filter(o => B.monthOf(o.date) === state.month);
   const q = norm(state.search.trim());
   const ops = all.filter(o => norm(o.label + ' ' + catName(o.category)).includes(q)).sort((a, b) => (a.date === b.date ? 0 : a.date < b.date ? 1 : -1));
+  return { all, ops };
+}
+function operationsTable() {
+  const { all, ops } = findOperations();
   if (!all.length) return h('p', { class: 'empty' }, 'Aucune opération ce mois-ci. Ajoutez votre première dépense ou entrée ci-dessus.');
   if (!ops.length) return h('p', { class: 'empty' }, 'Aucune opération ne correspond à cette recherche.');
   return h('table', {},
@@ -182,15 +204,8 @@ function operationsTable() {
       h('td', { class: 'label' }, o.label, h('div', { class: 'sub' }, catName(o.category) + (roleNote(o.category) ? ` · ${roleNote(o.category)}` : '') + (o.serie ? ' · chaque mois' : ''))),
       h('td', { class: 'num' }, B.euro(o.type === 'entree' ? o.amount : -o.amount, { sign: !roleNote(o.category) })),
       h('td', { class: 'actions' },
-        h('button', { 'aria-label': `Modifier ${o.label}`, onclick: () => {
-          state.editing = o.id; state.formError = '';
-          state.draft = { type: o.type, amount: B.amountInput(o.amount), label: o.label, category: o.category, date: o.date, repeat: !!o.serie };
-          render(); scrollTo({ top: 0 }); $('amount').focus();
-        } }, 'Modifier'),
-        h('button', { 'aria-label': `Supprimer ${o.label}`, onclick: () => {
-          if (state.editing === o.id) { state.editing = null; state.draft = null; }
-          undoable('Opération supprimée.', () => { data.operations = data.operations.filter(x => x.id !== o.id); });
-        } }, 'Supprimer'))))));
+        h('button', { 'aria-label': `Modifier ${o.label}`, onclick: () => startEdit(o) }, 'Modifier'),
+        h('button', { 'aria-label': `Supprimer ${o.label}`, onclick: () => removeOperation(o) }, 'Supprimer'))))));
 }
 
 function budgetStatus(c) {
@@ -227,6 +242,18 @@ function categoriesSection(s) {
 }
 
 /* ---------- Budgets ---------- */
+function budgetInput(c) {
+  const b = B.budgetFor(data, c.id, state.month);
+  return h('input', { class: 'boxed', inputmode: 'decimal', placeholder: 'Aucun', 'aria-label': `Budget ${c.name}`, value: b === null ? '' : B.amountInput(b),
+              onchange: e => {
+                const text = e.target.value.trim(), v = text === '' ? null : B.parseAmount(text);
+                if (text !== '' && v === null) { e.target.setAttribute('aria-invalid', 'true'); toast('Montant non reconnu. Exemple : 250 ou 249,90.'); return; }
+                e.target.removeAttribute('aria-invalid');
+                if (v === B.budgetFor(data, c.id, state.month)) return;
+                B.setBudget(data, c.id, state.month, v); save();
+                $('budget-total').textContent = B.euro(B.monthSummary(data, state.month).budgetTotal);
+              } });
+}
 function budgetsView() {
   const s = B.monthSummary(data, state.month);
   return [
@@ -236,19 +263,11 @@ function budgetsView() {
       h('table', { class: 'fold' },
         h('thead', {}, h('tr', {}, h('th', {}, 'Catégorie'), h('th', { class: 'num' }, 'Moyenne des 3 derniers mois'), h('th', { class: 'num' }, 'Dépensé ce mois'), h('th', { class: 'num' }, 'Budget (€)'), h('th', { 'aria-label': 'Actions' }))),
         h('tbody', {}, catsOf('depense').map(c => {
-          const b = B.budgetFor(data, c.id, state.month), avg = B.recentAverage(data, c.id, state.month);
+          const avg = B.recentAverage(data, c.id, state.month);
           return h('tr', {}, h('td', {}, nameInput(c)),
             h('td', { class: 'num sub', 'data-l': 'Moyenne' }, avg === null ? '–' : B.euro(avg)),
             h('td', { class: 'num', 'data-l': 'Dépensé' }, B.euro(s.spent[c.id] || 0)),
-            h('td', { class: 'num money' }, h('input', { class: 'boxed', inputmode: 'decimal', placeholder: 'Aucun', 'aria-label': `Budget ${c.name}`, value: b === null ? '' : B.amountInput(b),
-              onchange: e => {
-                const text = e.target.value.trim(), v = text === '' ? null : B.parseAmount(text);
-                if (text !== '' && v === null) { e.target.setAttribute('aria-invalid', 'true'); toast('Montant non reconnu. Exemple : 250 ou 249,90.'); return; }
-                e.target.removeAttribute('aria-invalid');
-                if (v === B.budgetFor(data, c.id, state.month)) return;
-                B.setBudget(data, c.id, state.month, v); save();
-                $('budget-total').textContent = B.euro(B.monthSummary(data, state.month).budgetTotal);
-              } })),
+            h('td', { class: 'num money' }, budgetInput(c)),
             h('td', { class: 'actions' }, deleteButton(c)));
         })),
         h('tfoot', {}, h('tr', {}, h('td', { class: 'full' }, 'Total hors épargne'), h('td'), h('td', { class: 'num', 'data-l': 'Dépensé' }, B.euro(s.expense)), h('td', { class: 'num money', id: 'budget-total', 'data-l': 'Budget' }, B.euro(s.budgetTotal)), h('td')))),
@@ -522,13 +541,16 @@ function setView(view) { if (view !== 'import') state.import = null; state.resto
 function render() {
   hideTip();
   const year = state.view === 'annee';
-  document.querySelectorAll('nav button').forEach(b => b.dataset.view === state.view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  document.querySelectorAll('nav button').forEach(b => b.dataset.view === (state.view === 'saisie' ? 'mois' : state.view) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   $('period').textContent = year ? state.month.slice(0, 4) : B.monthName(state.month);
   const now = B.monthOf(today());
-  document.querySelector('.period').hidden = state.view === 'import' || state.view === 'sauvegarde';
+  document.querySelector('.period').hidden = ['import', 'sauvegarde', 'saisie'].includes(state.view);
   $('import').hidden = state.view === 'import';
   $('today').style.visibility = (year ? state.month.slice(0, 4) === now.slice(0, 4) : state.month === now) ? 'hidden' : 'visible';
-  $('main').replaceChildren(...{ mois: monthView, budgets: budgetsView, annee: yearView, import: importView, sauvegarde: backupView }[state.view]().filter(Boolean));
+  if (!phone.matches && state.view === 'saisie') state.view = 'mois';
+  const views = { mois: monthView, budgets: budgetsView, annee: yearView, import: importView, sauvegarde: backupView };
+  if (phone.matches) Object.assign(views, { mois: phoneMonth, budgets: phoneBudgets, annee: phoneYear, saisie: phoneEntry });
+  $('main').replaceChildren(...views[state.view]().filter(Boolean));
 }
 const step = n => { if (!data) return; changePeriod(B.shiftMonth(state.month, state.view === 'annee' ? 12 * n : n)); render(); };
 $('prev').onclick = () => step(-1);
@@ -545,7 +567,7 @@ window.newOperation = () => { if (!data) return; if (state.editing) stopEditing(
     data = loaded;
     if (B.migrate(data)) save();
     render();
-    $('amount').focus();
+    if (!phone.matches) $('amount').focus();
   } catch (e) {
     // On n'affiche rien de modifiable : un enregistrement écraserait le fichier existant.
     showError(`Impossible de lire vos données (${e.message || e}). ${native ? 'Le fichier n’a pas été modifié ; une copie de secours, donnees.precedent.json, se trouve dans le même dossier (menu Fichier). ' : ''}Vous pouvez aussi restaurer une sauvegarde JSON avec le bouton « Sauvegarde ».`);
@@ -554,6 +576,14 @@ window.newOperation = () => { if (!data) return; if (state.editing) stopEditing(
 
 // Version iPhone : fonctionne sans internet une fois ouverte, et demande au système de ne pas effacer les données.
 if (!native && 'serviceWorker' in navigator && isSecureContext) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    const offer = () => { if (reg.waiting && navigator.serviceWorker.controller) toast('Nouvelle version disponible.', 'Actualiser', () => {
+      navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
+      reg.waiting.postMessage('actualiser');
+    }); };
+    offer();
+    reg.addEventListener('updatefound', () => reg.installing?.addEventListener('statechange', offer));
+  }).catch(() => {});
   navigator.storage?.persist?.().catch(() => {});
 }
+phone.addEventListener('change', () => { if (data) render(); });
