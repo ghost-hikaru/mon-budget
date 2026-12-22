@@ -95,6 +95,21 @@ tr.editing td { background: var(--wash); }
 #tip { position: fixed; z-index: 9; pointer-events: none; background: var(--surface); border: 1px solid var(--axis); border-radius: 8px; padding: 8px 12px; box-shadow: 0 4px 16px rgba(0,0,0,.15); font-size: 13px; }
 #tip div { display: flex; align-items: center; gap: 7px; } #tip i { width: 12px; height: 2px; } #tip .t::first-letter { text-transform: uppercase; }
 
+/* Fiches, opérations fixes, projets : communs au Mac et au téléphone. */
+.accent { color: var(--blue); font-weight: 600; } .pushright { margin-left: auto; }
+button.cat { display: block; width: calc(100% + 16px); margin: 0 -8px; padding: 9px 8px; text-align: left; }
+.daily { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 20px; } .daily strong { font-size: 20px; }
+.fiche { display: grid; gap: 16px; } .backbtn { justify-self: start; margin-left: -12px; } .fiche .total { font-size: 32px; font-weight: 650; letter-spacing: -.02em; } .fiche h2 { font-size: 17px; margin-bottom: 6px; }
+.block { margin-top: 14px; } #fixes { scroll-margin-top: 76px; } h3 { font-size: 14px; margin: 0; }
+.oprow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 0; text-align: left; border-radius: 0; } .oprow + .oprow, .head + .oprow { border-top: 1px solid var(--line); }
+.oprow .label { flex: 1; min-width: 0; } .oprow .label .sub { display: block; } .oprow .num { font-weight: 600; } .oprow .num.sub { font-weight: 400; } .oprow input[type=checkbox] { flex: none; } .pickrow { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
+.rowbtns { display: flex; } .rowbtns button { padding: 6px 10px; } input.short { width: 110px !important; text-align: right; flex: none; }
+.bar2 { display: flex; justify-content: flex-end; gap: 12px; margin-top: 14px; flex-wrap: wrap; } .bar2.start { justify-content: flex-start; margin-top: 0; }
+.selbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--wash); border-radius: 10px; padding: 10px 14px; margin: 8px 0; } .selbar .count { flex: 1; min-width: 150px; } .selbar select, .selbar input { width: 210px !important; }
+.entry .extra { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } .extra .accent { margin-left: -12px; text-align: left; } .extra label { width: 190px; }
+.fbars { position: relative; display: flex; height: 150px; margin-top: 18px; padding-left: 52px; } .fbars .grid { left: 52px; } .fbars .grid span { position: absolute; left: -52px; bottom: -8px; font-size: 11px; color: var(--ink-2); white-space: nowrap; }
+.fbars button { flex: 1; position: relative; height: 100%; display: flex; align-items: flex-end; justify-content: center; padding: 0; } .fbars i { width: 45%; max-width: 24px; background: var(--blue); border-radius: 4px 4px 0 0; } .finit { display: flex; padding-left: 52px; } .finit span { flex: 1; text-align: center; font-size: 12px; color: var(--ink-2); padding-top: 6px; }
+
 @media (max-width: 960px) {
   .columns { grid-template-columns: minmax(0,1fr); } .figures { grid-template-columns: repeat(2,1fr); } .figures .hero { grid-column: 1 / -1; }
   .entry { grid-template-columns: 1fr 1fr; }
@@ -146,4 +161,8 @@ tr.editing td { background: var(--wash); }
   .picked { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
   .phone .entry label:nth-of-type(1) { grid-column: 1 / -1; } .phone .entry .foot label { grid-column: auto; } .phone .entry .foot button[type=button] { display: none; } .phone .entry .foot .primary { width: 100%; }
   main:has(.fab) { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
+  .daily { padding: 10px 14px; display: grid; gap: 2px; text-align: center; } .backbtn, .rowbtns button, .bar2 button, .selbar button, .extra button { min-height: 44px; } .fiche section, .fiche { min-width: 0; }
+  .selbar { position: sticky; top: calc(4px + env(safe-area-inset-top)); z-index: 3; background: var(--surface); border: 1px solid var(--axis); padding: 8px 10px; } .selbar select, .selbar input { width: auto !important; flex: 1 1 140px; } .extra label { width: 100%; } .rowbtns button { padding: 6px 8px; } .seg button { font-size: 13.5px; }
+  .phone button.cat { padding: 8px; }
+  .fiche .head input { flex: 1; width: auto; min-width: 120px; } .fiche .head { flex-wrap: nowrap; } .oprow { gap: 10px; } .pushright { margin-left: 0; }
 }

@@ -51,14 +51,14 @@ function commit() { save(); render(); }
 
 let toastTimer;
 function toast(text, action, fn) {
+  text = text.replace(/« /g, '«\u00a0').replace(/ »/g, '\u00a0»');
   $('toast').replaceChildren(text, action ? h('button', { onclick: () => { $('toast').hidden = true; fn(); } }, action) : '');
   $('toast').hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { $('toast').hidden = true; }, action ? 8000 : 3000);
 }
 // Annulation : remet les données telles qu'elles étaient avant la dernière action.
-function undoable(text, change) {
-  const before = JSON.stringify(data);
+function undoable(text, change, before = JSON.stringify(data)) {
   change(); commit();
   const after = JSON.stringify(data);
   toast(text, 'Annuler', () => {
@@ -91,8 +91,8 @@ const catName = id => data.categories.find(c => c.id === id)?.name || 'Sans cat�
 function entryForm() {
   const d = state.draft ||= freshDraft();
   const cats = catsOf(d.type);
-  if (!cats.some(c => c.id === d.category)) d.category = cats[0].id;
-  const typeBtn = (type, text) => h('button', { type: 'button', 'aria-pressed': String(d.type === type), onclick: () => { d.type = type; render(); $('amount').focus(); } }, text);
+  if (!cats.some(c => c.id === d.category)) d.category = (!d.touched && I.guessFromLabel(data, d.type, d.label)) || cats[0].id;
+  const typeBtn = (type, text) => h('button', { type: 'button', 'aria-pressed': String(d.type === type), onclick: () => { d.type = type; d.touched = false; render(); $('amount').focus(); } }, text);
   const repeat = h('input', { type: 'checkbox', onchange: e => { d.repeat = e.target.checked; } });
   repeat.checked = d.repeat;
   return h('section', {},
@@ -100,19 +100,22 @@ function entryForm() {
     h('form', { class: 'entry', novalidate: true, onsubmit: submitEntry },
       h('div', { class: 'switch', role: 'group', 'aria-label': 'Type' }, typeBtn('depense', 'Dépense'), typeBtn('entree', 'Entrée')),
       h('label', {}, 'Montant (€)', h('input', { id: 'amount', inputmode: 'decimal', placeholder: '0,00', autocomplete: 'off', value: d.amount, 'aria-invalid': state.formError ? 'true' : null, oninput: e => { d.amount = e.target.value; } })),
-      h('label', {}, 'Libellé', h('input', { id: 'label', placeholder: d.type === 'depense' ? 'Ex. : supermarché' : 'Ex. : salaire', maxlength: 120, autocomplete: 'off', value: d.label, oninput: e => { d.label = e.target.value; } })),
+      h('label', {}, 'Libellé', h('input', { id: 'label', placeholder: d.type === 'depense' ? 'Ex. : supermarché' : 'Ex. : salaire', maxlength: 120, autocomplete: 'off', value: d.label, oninput: e => { d.label = e.target.value; guessCategory(d); } })),
       h('label', {}, 'Catégorie', (() => {
-        const s = h('select', { id: 'category', onchange: e => { d.category = e.target.value; } }, cats.map(c => h('option', { value: c.id }, c.name + (roleNote(c.id) ? ` (${roleNote(c.id)})` : ''))));
+        const s = h('select', { id: 'category', onchange: e => { d.category = e.target.value; d.touched = true; render(); if (!phone.matches) $('category').focus(); } }, cats.map(c => h('option', { value: c.id }, c.name + (roleNote(c.id) ? ` (${roleNote(c.id)})` : ''))));
         s.value = d.category; return s;
       })()),
       h('label', {}, 'Date', h('input', { id: 'date', type: 'date', value: d.date, onchange: e => { d.date = e.target.value; } })),
+      entryExtras(d),
       h('div', { class: 'foot' },
         h('label', {}, repeat, 'Revient chaque mois'),
         state.formError && h('span', { class: 'formerror', role: 'alert' }, state.formError),
         state.editing && h('button', { type: 'button', onclick: stopEditing }, 'Annuler'),
         h('button', { class: 'primary' }, state.editing ? 'Enregistrer' : 'Ajouter'))));
 }
-function stopEditing() { if (state.view === 'saisie') state.view = 'mois'; state.editing = null; state.draft = null; state.formError = ''; render(); }
+// Quitte la saisie : retour à la fiche d'où l'on venait, sinon au mois.
+function leaveEntry() { state.view = 'mois'; if (state.returnTo) { state.fiche = state.returnTo; state.view = 'fiche'; state.returnTo = null; } }
+function stopEditing() { if (state.view === 'saisie') leaveEntry(); state.editing = null; state.draft = null; state.formError = ''; render(); }
 
 function submitEntry(event) {
   event.preventDefault();
@@ -123,11 +126,15 @@ function submitEntry(event) {
   const op = { id: old?.id || newId(), type: d.type, amount, label: d.label.trim() || catName(d.category), category: d.category, date: d.date };
   if (old?.origin) { op.origin = old.origin; op.importKey = old.importKey; }
   if (d.repeat) { op.serie = old?.serie || newId(); op.day = old?.serie && old.date === d.date && old.day ? old.day : Number(d.date.slice(8)); }
+  else if (old?.serie) B.stopSerie(data, old.serie);   // décoché : ne plus le proposer
+  if (d.project && op.type === 'depense') op.project = d.project;
+  if (d.refunds && op.type === 'entree') op.refunds = d.refunds;
   if (old) data.operations[data.operations.indexOf(old)] = op; else data.operations.push(op);
+  B.cleanLinks(data);
   const month = B.monthOf(op.date);
   state.editing = null;
   state.draft = { ...freshDraft(), type: d.type, category: d.category, date: old ? freshDraft().date : d.date };
-  if (state.view === 'saisie') { state.view = 'mois'; state.draft = null; }
+  if (state.view === 'saisie') { leaveEntry(); state.draft = null; }
   commit();
   $('amount')?.focus();
   if (month !== state.month) toast(`Enregistré en ${B.monthName(month)}.`, 'Voir', () => goTo(month));
@@ -148,8 +155,6 @@ function addRecurring(ops) {
 function monthView() {
   const s = B.monthSummary(data, state.month), prevMonth = B.shiftMonth(state.month, -1), p = B.monthSummary(data, prevMonth);
   const versus = (now, before) => p.count ? `${B.euro(now - before, { sign: true, auto: true })} par rapport à ${B.monthName(prevMonth, { month: 'long' })}` : '';
-  const missing = B.missingRecurring(data, state.month);
-  const total = missing.length;
   return [
     h('dl', { class: 'figures', style: { margin: 0 } },
       figure('Solde du mois', B.euro(s.balance), s.balance < 0 ? '▼ Dépenses et épargne dépassent les entrées' : versus(s.balance, p.balance), 'hero', s.balance < 0 ? 'bad' : ''),
@@ -159,10 +164,8 @@ function monthView() {
       s.hasBudget
         ? figure(s.budgetLeft < 0 ? 'Budget dépassé de' : 'Reste du budget', B.euro(Math.abs(s.budgetLeft)), `sur ${B.euro(s.budgetTotal, { auto: true })} prévus`, '', s.budgetLeft < 0 ? 'bad' : '')
         : figure('Reste du budget', '–', 'Aucun budget défini')),
-    total > 0 && h('div', { class: 'notice' },
-      h('p', {}, `${total} opération${total > 1 ? 's' : ''} de ${B.monthName(prevMonth, { month: 'long' })} revien${total > 1 ? 'nent' : 't'} chaque mois : ${missing.map(o => o.label).slice(0, 4).join(', ')}${total > 4 ? '…' : ''}`),
-      h('button', { onclick: () => ignoreRecurring(missing) }, 'Ignorer'),
-      h('button', { class: 'primary', onclick: () => addRecurring(missing) }, 'Ajouter à ce mois')),
+    dailyLine(),
+    monthNotice(),
     entryForm(),
     h('div', { class: 'columns' }, operationsSection(), categoriesSection(s)),
   ];
@@ -172,19 +175,19 @@ function operationsSection() {
   const body = h('div', {});
   const fill = () => body.replaceChildren(operationsTable());
   return h('section', {},
-    h('div', { class: 'head' }, h('h2', {}, 'Opérations'),
+    h('div', { class: 'head' }, h('h2', {}, 'Opérations'), data.operations.some(o => B.monthOf(o.date) === state.month) && h('button', { class: 'accent pushright', onclick: () => openFiche('mois') }, 'Classer en lot'),
       h('input', { type: 'search', placeholder: 'Rechercher', 'aria-label': 'Rechercher une opération', value: state.search, oninput: e => { state.search = e.target.value; fill(); } })),
     (fill(), body));
 }
 function startEdit(o) {
   state.editing = o.id; state.formError = '';
-  state.draft = { type: o.type, amount: B.amountInput(o.amount), label: o.label, category: o.category, date: o.date, repeat: !!o.serie };
+  state.draft = { type: o.type, amount: B.amountInput(o.amount), label: o.label, category: o.category, date: o.date, repeat: !!o.serie, project: o.project || '', refunds: o.refunds || '', touched: true };
   if (phone.matches) { setView('saisie'); return; }   // sans ouvrir le clavier d'office
   render(); scrollTo({ top: 0 }); $('amount').focus();
 }
 function removeOperation(o) {
   if (state.editing === o.id) { state.editing = null; state.draft = null; }
-  undoable('Opération supprimée.', () => { data.operations = data.operations.filter(x => x.id !== o.id); });
+  undoable('Opération supprimée.', () => { data.operations = data.operations.filter(x => x.id !== o.id); B.cleanLinks(data); });
 }
 function findOperations() {
   const norm = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -201,14 +204,15 @@ function operationsTable() {
     h('thead', {}, h('tr', {}, h('th', {}, 'Date'), h('th', {}, 'Libellé'), h('th', { class: 'num' }, 'Montant'), h('th', { 'aria-label': 'Actions' }))),
     h('tbody', {}, ops.map(o => h('tr', { class: o.id === state.editing ? 'editing' : null },
       h('td', { class: 'sub' }, o.date.slice(8) + '/' + o.date.slice(5, 7)),
-      h('td', { class: 'label' }, o.label, h('div', { class: 'sub' }, catName(o.category) + (roleNote(o.category) ? ` · ${roleNote(o.category)}` : '') + (o.serie ? ' · chaque mois' : ''))),
-      h('td', { class: 'num' }, B.euro(o.type === 'entree' ? o.amount : -o.amount, { sign: !roleNote(o.category) })),
+      h('td', { class: 'label' }, o.label, h('div', { class: 'sub' }, catName(o.category) + (opNote(o) ? ` · ${opNote(o)}` : '') + (o.serie ? ' · chaque mois' : ''))),
+      h('td', { class: 'num' }, opAmount(o)),
       h('td', { class: 'actions' },
         h('button', { 'aria-label': `Modifier ${o.label}`, onclick: () => startEdit(o) }, 'Modifier'),
         h('button', { 'aria-label': `Supprimer ${o.label}`, onclick: () => removeOperation(o) }, 'Supprimer'))))));
 }
 
 function budgetStatus(c) {
+  if (c.project) return ['', 'Projet, hors budgets'];
   if (c.budget === null) return ['', 'Pas de budget'];
   const left = c.budget - c.spent;
   if (left < 0) return ['bad', `▲ Dépassé de ${B.euro(-left)}`];
@@ -226,7 +230,7 @@ function categoriesSection(s) {
     !s.categories.length && h('p', { class: 'empty' }, 'Vos dépenses apparaîtront ici, de la plus grosse à la plus petite.'),
     s.categories.map(c => {
       const [cls, text] = budgetStatus(c), over = c.budget !== null && c.spent > c.budget;
-      return h('div', { class: 'cat' },
+      return h('button', { class: 'cat', 'aria-label': `Détail de ${c.name}`, onclick: () => openRow(c) },
         h('div', { class: 'row' }, h('span', {}, c.name), h('strong', { class: 'amount' }, B.euro(c.spent))),
         h('div', { class: 'track' },
           h('div', { class: `fill ${over ? 'over' : ''} ${c.spent ? '' : 'none'}`, style: { width: c.spent / max * 100 + '%' } }),
@@ -257,6 +261,7 @@ function budgetInput(c) {
 function budgetsView() {
   const s = B.monthSummary(data, state.month);
   return [
+    suggestSection(),
     h('section', { class: 'budgets' },
       h('h2', {}, 'Budget mensuel par catégorie'),
       h('p', { class: 'hint' }, `Un montant saisi ici s’applique à partir de ${B.monthName(state.month)} et aux mois suivants. Les mois précédents ne changent pas. Laissez vide pour ne pas fixer de budget. Pour l’épargne, c’est un objectif.`),
@@ -272,6 +277,7 @@ function budgetsView() {
         })),
         h('tfoot', {}, h('tr', {}, h('td', { class: 'full' }, 'Total hors épargne'), h('td'), h('td', { class: 'num', 'data-l': 'Dépensé' }, B.euro(s.expense)), h('td', { class: 'num money', id: 'budget-total', 'data-l': 'Budget' }, B.euro(s.budgetTotal)), h('td')))),
       addForm('depense', 'Nouvelle catégorie de dépense')),
+    fixedSection(),
     h('section', { class: 'budgets' },
       h('h2', {}, 'Catégories d’entrées'),
       h('p', { class: 'hint' }, 'Seules les catégories « Compté » entrent dans vos entrées et votre solde. Un solde de livret est affiché à part et n’est jamais additionné d’un mois à l’autre.'),
@@ -326,7 +332,7 @@ function yearView() {
     h('dl', { class: 'figures', style: { margin: 0 } },
       figure(`Solde de l’année ${y.year}`, B.euro(y.balance), `sur ${y.active} mois renseigné${y.active > 1 ? 's' : ''}`, 'hero'),
       figure('Entrées', B.euro(y.income), `${avg(y.income)} par mois`),
-      figure('Dépenses', B.euro(y.expense), `${avg(y.expense)} par mois`),
+      figure('Dépenses', B.euro(y.expense), `${avg(y.expense - y.projects)} par mois${y.projects ? ' hors projets' : ''}`),
       figure('Épargne versée', B.euro(y.saved), y.income > 0 ? `${Math.round(y.saved / y.income * 100)} % des entrées` : ''),
       figure('Livrets', y.livrets === null ? '–' : B.euro(y.livrets), 'dernier solde connu')),
     h('section', {},
@@ -355,7 +361,8 @@ function yearView() {
       h('section', {}, h('h2', {}, 'Où part l’argent'),
         !y.categories.length ? h('p', { class: 'empty' }, 'Aucune dépense cette année.') :
         h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Catégorie'), ['Par mois', 'Total', 'Part'].map(t => h('th', { class: 'num' }, t)))),
-          h('tbody', {}, y.categories.map(c => h('tr', {}, h('td', { class: 'label' }, c.name), h('td', { class: 'num sub' }, B.euro(c.average)), h('td', { class: 'num' }, B.euro(c.total)), h('td', { class: 'num sub' }, Math.round(c.share * 100) + ' %'))))))),
+          h('tbody', {}, y.categories.map(c => h('tr', {}, h('td', { class: 'label' }, h('button', { class: 'link', 'aria-label': `Détail de ${c.name}`, onclick: () => openRow(c) }, c.name)), h('td', { class: 'num sub' }, c.project ? 'projet' : B.euro(c.average)), h('td', { class: 'num' }, B.euro(c.total)), h('td', { class: 'num sub' }, Math.round(c.share * 100) + ' %'))))))),
+    projectsSection(),
   ];
 }
 async function exportYear() {
@@ -486,14 +493,14 @@ function backupView() {
     h('h2', {}, 'Restaurer cette sauvegarde ?'),
     h('p', { class: 'hint' }, `« ${r.name} » va remplacer toutes vos données actuelles. Rien n’est fusionné : ce que vous avez saisi depuis cette sauvegarde disparaîtra. ${native ? 'Une copie de vos données actuelles est gardée dans le dossier des données (donnees.avant-restauration.json).' : 'Si vous voulez garder vos données actuelles, annulez et exportez-les d’abord.'}`),
     h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', { class: 'num' }, 'Actuellement'), h('th', { class: 'num' }, 'Sauvegarde'))),
-      h('tbody', {}, row('Opérations', d => String(d.operations)), row('Période', period), row('Catégories', d => String(d.categories)), row('Catégories avec budget', d => String(d.budgets)))),
+      h('tbody', {}, row('Opérations', d => String(d.operations)), row('Période', period), row('Catégories', d => String(d.categories)), row('Catégories avec budget', d => String(d.budgets)), row('Projets', d => String(d.projects)))),
     h('div', { class: 'bar', style: { marginTop: '16px' } },
       h('button', { onclick: () => setView('sauvegarde') }, 'Annuler'),
       h('button', { class: 'primary', onclick: confirmRestore }, 'Remplacer mes données'))))];
   return [h('div', { class: 'import', style: { display: 'grid', gap: '24px' } },
     state.backupError && h('section', {}, h('h2', {}, 'Fichier non restauré'), h('p', { class: 'hint', role: 'alert', style: { margin: 0 } }, state.backupError)),
     data && h('section', {}, h('h2', {}, 'Exporter mes données'),
-      h('p', { class: 'hint' }, 'Enregistre tout dans un fichier JSON : opérations, catégories et budgets. Gardez-le comme sauvegarde ou copiez-le sur un autre ordinateur. Il contient vos revenus et vos dépenses, sans mot de passe.'),
+      h('p', { class: 'hint' }, (data.lastExport ? `Dernière sauvegarde le ${shortDate(data.lastExport)}. ` : '') + 'Enregistre tout dans un fichier JSON : opérations, catégories, budgets et projets. Gardez-le comme sauvegarde ou copiez-le sur un autre ordinateur. Il contient vos revenus et vos dépenses, sans mot de passe.'),
       h('div', { class: 'bar start' }, h('button', { class: 'primary', onclick: exportBackup }, 'Exporter en JSON'))),
     h('section', {}, h('h2', {}, 'Restaurer une sauvegarde'),
       h('p', { class: 'hint' }, 'Reprend un fichier JSON exporté par Mon Budget. Vous verrez son contenu avant de confirmer.'),
@@ -504,7 +511,7 @@ function backupView() {
     !native && h('p', { class: 'hint', style: { margin: 0 } }, 'Vos données sont enregistrées uniquement dans cette application, sur cet appareil. Si vous la supprimez, elles sont effacées : exportez-les régulièrement.'))];
 }
 async function exportBackup() {
-  try { if (await store.exportFile(`mon-budget-${today()}.json`, JSON.stringify(data, null, 1))) toast('Sauvegarde exportée.'); }
+  try { if (await store.exportFile(`mon-budget-${today()}.json`, JSON.stringify({ ...data, lastExport: today(), exportSnooze: undefined }, null, 1))) { data.lastExport = today(); delete data.exportSnooze; commit(); toast('Sauvegarde exportée.'); } }
   catch (e) { toast(`L’export a échoué : ${e.message || e}`); }
 }
 async function readRestore(file) {
@@ -531,7 +538,7 @@ $('json').onchange = async e => { const f = e.target.files[0]; if (f) await read
 
 /* ---------- Navigation ---------- */
 function changePeriod(month) {
-  state.month = month; state.search = ''; state.formError = '';
+  state.month = month; state.search = ''; state.suggest = null; state.formError = '';
   if (state.editing) { state.editing = null; state.draft = null; }
   else if (state.draft) state.draft.date = freshDraft().date;
 }
@@ -540,19 +547,23 @@ function setView(view) { if (view !== 'import') state.import = null; state.resto
 
 function render() {
   hideTip();
-  const year = state.view === 'annee';
-  document.querySelectorAll('nav button').forEach(b => b.dataset.view === (state.view === 'saisie' ? 'mois' : state.view) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  if (state.view === 'fiche' && ((state.fiche.kind === 'cat' && !data.categories.some(c => c.id === state.fiche.id)) || (['projet', 'tout'].includes(state.fiche.kind) && !projectName(state.fiche.id)))) state.view = state.fiche.from;
+  if (state.view !== 'fiche' && state.view !== 'saisie') state.returnTo = null;
+  const year = yearly();
+  const tab = state.view === 'saisie' ? 'mois' : state.view === 'fiche' ? (state.fiche.from === 'saisie' ? 'mois' : state.fiche.from) : state.view;
+  document.querySelectorAll('nav button').forEach(b => b.dataset.view === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   $('period').textContent = year ? state.month.slice(0, 4) : B.monthName(state.month);
   const now = B.monthOf(today());
-  document.querySelector('.period').hidden = ['import', 'sauvegarde', 'saisie'].includes(state.view);
+  document.querySelector('.period').hidden = ['import', 'sauvegarde', 'saisie'].includes(state.view) || (state.view === 'fiche' && !year);
   $('import').hidden = state.view === 'import';
   $('today').style.visibility = (year ? state.month.slice(0, 4) === now.slice(0, 4) : state.month === now) ? 'hidden' : 'visible';
   if (!phone.matches && state.view === 'saisie') state.view = 'mois';
-  const views = { mois: monthView, budgets: budgetsView, annee: yearView, import: importView, sauvegarde: backupView };
+  const views = { mois: monthView, budgets: budgetsView, annee: yearView, import: importView, sauvegarde: backupView, fiche: ficheView };
   if (phone.matches) Object.assign(views, { mois: phoneMonth, budgets: phoneBudgets, annee: phoneYear, saisie: phoneEntry });
   $('main').replaceChildren(...views[state.view]().filter(Boolean));
 }
-const step = n => { if (!data) return; changePeriod(B.shiftMonth(state.month, state.view === 'annee' ? 12 * n : n)); render(); };
+const yearly = () => state.view === 'annee' || (state.view === 'fiche' && state.fiche.kind === 'cat');
+const step = n => { if (!data) return; changePeriod(B.shiftMonth(state.month, yearly() ? 12 * n : n)); render(); };
 $('prev').onclick = () => step(-1);
 $('next').onclick = () => step(1);
 $('today').onclick = () => { if (data) { changePeriod(B.monthOf(today())); render(); } };
@@ -565,7 +576,9 @@ window.newOperation = () => { if (!data) return; if (state.editing) stopEditing(
     const loaded = text ? JSON.parse(text) : B.emptyData();
     if (!B.isValidData(loaded)) throw new Error('le contenu du fichier n’est pas reconnu');
     data = loaded;
-    if (B.migrate(data)) save();
+    const old = B.migrate(data);
+    B.complete(data);
+    if (old) save();
     render();
     if (!phone.matches) $('amount').focus();
   } catch (e) {

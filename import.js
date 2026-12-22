@@ -141,7 +141,17 @@
   // `target(line)` rend un identifiant de catégorie, ou « new:Nom » pour la créer.
   function applyImport(data, months, target, newId) {
     const replaced = new Set(months.map(m => m.month));
-    data.operations = data.operations.filter(o => !(o.origin === 'import' && replaced.has(B.monthOf(o.date))));
+    const old = data.operations.filter(o => o.origin === 'import' && replaced.has(B.monthOf(o.date)));
+    data.operations = data.operations.filter(o => !old.includes(o));
+    // Même ligne qu'avant : on garde son identité, donc ses liens (remboursement, projet, série).
+    const take = (month, key, amount) => {
+      const same = o => B.monthOf(o.date) === month && o.importKey === key;
+      let i = old.findIndex(o => same(o) && o.amount === amount);
+      if (i < 0) i = old.findIndex(same);
+      if (i < 0) return {};
+      const { id, serie, day, project, refunds } = old.splice(i, 1)[0];
+      return Object.fromEntries(Object.entries({ id, serie, day, project, refunds }).filter(([, v]) => v !== undefined));
+    };
     let count = 0;
     for (const m of months) for (const l of m.lines) {
       let category = target(l);
@@ -154,12 +164,25 @@
         }
         category = c.id;
       }
-      data.operations.push({ id: newId(), type: l.type, amount: l.amount, label: l.label, category, date: m.month + '-01', origin: 'import', importKey: lineKey(l) });
+      data.operations.push({ id: newId(), type: l.type, amount: l.amount, label: l.label, category, date: m.month + '-01', origin: 'import', importKey: lineKey(l), ...take(m.month, lineKey(l), l.amount) });
       count++;
     }
+    if (data.projects) B.cleanLinks(data);
     return count;
   }
 
-  const api = { sheetMonth, readXlsx, parseSheet, parseWorkbook, guessCategory, lineKey, applyImport };
+  // Catégorie probable pendant la saisie : même libellé, puis règles, puis un mot en commun. null si rien ne ressort.
+  function guessFromLabel(data, type, label) {
+    const text = norm(label), words = text.split(/[^a-z0-9]+/).filter(w => w.length > 3);
+    if (text.length < 2) return null;
+    const exists = id => data.categories.some(c => c.id === id && c.type === type);
+    const past = data.operations.filter(o => o.type === type && o.category !== B.FALLBACK[type]).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+    return past.find(o => norm(o.label) === text)?.category
+      || data.categories.find(c => c.type === type && norm(c.name) === text)?.id
+      || RULES[type].find(([id, re]) => re.test(text) && exists(id))?.[0]
+      || past.find(o => norm(o.label).split(/[^a-z0-9]+/).some(w => words.includes(w)))?.category || null;
+  }
+
+  const api = { sheetMonth, readXlsx, parseSheet, parseWorkbook, guessCategory, guessFromLabel, lineKey, applyImport };
   if (typeof module !== 'undefined') module.exports = api; else root.BudgetImport = api;
 })(this);
